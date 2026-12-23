@@ -26,7 +26,7 @@ test('streak counts back from the latest finished fast', () => {
   const s = L.stats([f('a', at(1, 20), at(2, 8)), f('b', at(2, 20), at(3, 12)), f('c', at(3, 20), at(4, 13))], at(4, 14));
   assert.equal(s.streak, 2); assert.equal(s.longest, 17 * L.HOUR);
 });
-test('empty history', () => assert.deepEqual(L.stats([], 1), { count: 0, streak: 0, avgFast: null, avgEating: null, longest: null }));
+test('empty history', () => assert.deepEqual(L.stats([], 1), { count: 0, streak: 0, total: 0, avgFast: null, avgEating: null, longest: null }));
 test('validation', () => {
   const now = at(5, 0), list = [f('a', at(1, 20), at(2, 12))];
   assert.match(L.check(f('x', at(2, 11), at(2, 15)), list, now), /overlaps/);
@@ -51,4 +51,44 @@ test('backup round trip, and bad files are refused', () => {
 test('csv includes the eating window', () => {
   const lines = L.csv([f('a', at(1, 20), at(2, 12)), f('b', at(2, 20), at(3, 12))], at(3, 13)).split('\r\n');
   assert.ok(lines[1].endsWith('16.00,16,8.00')); assert.ok(lines[2].endsWith('16.00,16,'));
+});
+
+const plan = (over = {}) => L.normalise({ goal: 16, fasts: [], schedule: { on: true, days: Array.from({ length: 7 }, (_, i) => ({ on: true, time: '20:00', hours: 14 + (i % 2), ...over[i] })) } });
+test('older saves gain the new settings', () => {
+  const s = L.normalise({ goal: 18, fasts: [] });
+  assert.equal(s.schedule.on, false); assert.equal(s.schedule.days[0].hours, 18); assert.deepEqual(s.weights, []); assert.equal(s.unit, 'kg');
+});
+test('schedule picks the goal of the nearest planned fast', () => {
+  const s = plan(); // 1 Oct 2026 is a Thursday (day 4)
+  assert.equal(L.goalFor(s, at(1, 19)), 14);
+  assert.equal(L.goalFor(s, at(2, 0, 30)), 14);
+  assert.equal(L.goalFor(s, at(2, 21)), 15);
+  assert.equal(L.goalFor({ ...s, schedule: { ...s.schedule, on: false } }, at(1, 19)), 16);
+});
+test('eating window target follows the next planned fast', () => {
+  const s = plan({ 6: { on: false } });
+  assert.equal(L.eatTarget(s, at(2, 12)), 8 * L.HOUR);
+  assert.equal(L.eatTarget(s, at(3, 12)), 32 * L.HOUR);
+  assert.equal(L.eatTarget(L.normalise({ goal: 18, fasts: [] }), at(2, 12)), 6 * L.HOUR);
+  assert.equal(L.eatTarget(L.normalise({ goal: 36, fasts: [] }), at(2, 12)), null);
+  assert.equal(L.nextPlanned(plan(Object.fromEntries([0,1,2,3,4,5,6].map(i => [i, { on: false }]))).schedule, at(2, 12)), null);
+});
+test('calendar reminders', () => {
+  const s = plan({ 0: { on: false } }), ev = L.scheduleEvents(s.schedule, at(1, 9)), text = L.ics(ev, at(1, 9));
+  assert.equal(ev.length, 12);
+  assert.match(text, /DTSTART:20261001T200000\r\n/); assert.match(text, /DTSTART:20261002T100000\r\n/);
+  assert.equal(text.match(/RRULE:FREQ=WEEKLY/g).length, 12); assert.equal(text.match(/BEGIN:VALARM/g).length, 12);
+});
+test('backup keeps weights and schedule, and refuses bad ones', () => {
+  const s = { ...plan(), unit: 'lb', weights: [{ id: 'x', t: at(1, 8), kg: 70 }] };
+  const b = L.parseBackup(JSON.stringify(s), at(3, 0));
+  assert.equal(b.weights[0].kg, 70); assert.equal(b.unit, 'lb'); assert.deepEqual(b.schedule, s.schedule);
+  assert.throws(() => L.parseBackup(JSON.stringify({ ...s, weights: [{ t: 1, kg: 'x' }] }), at(3, 0)), /weight/);
+});
+test('pdf has valid offsets and spreads long tables over pages', () => {
+  const pdf = require('../pdf.js').build([{ type: 'title', text: 'A (b) \u65e5' }, { type: 'table', cols: [{ label: 'n', x: 0 }], rows: Array.from({ length: 120 }, (_, i) => [i]) }]);
+  const xref = +pdf.match(/startxref\n(\d+)/)[1];
+  assert.equal(pdf.slice(xref, xref + 4), 'xref');
+  pdf.slice(xref).match(/\d{10} 00000 n/g).forEach((l, i) => assert.ok(pdf.startsWith(`${i + 1} 0 obj`, +l.slice(0, 10))));
+  assert.match(pdf, /\/Count 3/); assert.ok(pdf.includes('A \\(b\\) ?'));
 });

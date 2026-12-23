@@ -31,7 +31,7 @@
     let streak = 0;
     for (let i = done.length - 1; i >= 0 && done[i].ms >= done[i].fast.goal * HOUR; i--) streak++;
     return {
-      count: done.length, streak,
+      count: done.length, streak, total: done.reduce((a, c) => a + c.ms, 0),
       avgFast: avg(done.map(c => c.ms)),
       avgEating: avg(windows.map(c => c.eating.ms)),
       longest: done.length ? Math.max(...done.map(c => c.ms)) : null
@@ -69,10 +69,71 @@
     return ['fast_start,fast_end,fast_hours,goal_hours,eating_window_hours', ...rows].join('\r\n');
   }
 
+
+  // ---- Settings, weekly schedule and reminders
+  const KG_PER_LB = 0.45359237;
+  const okGoal = g => Number.isFinite(g) && g >= 1 && g <= 72;
+  const okDay = d => !!d && /^([01]\d|2[0-3]):[0-5]\d$/.test(d.time) && Number.isFinite(d.hours) && d.hours >= 1 && d.hours <= 23;
+  const okWeight = (w, now) => !!w && Number.isFinite(w.kg) && w.kg >= 20 && w.kg <= 500 && Number.isFinite(w.t) && w.t <= now;
+
+  // Fills in anything an older save or backup does not have.
+  function normalise(d) {
+    const goal = okGoal(d.goal) ? d.goal : 16;
+    const s = d.schedule && Array.isArray(d.schedule.days) && d.schedule.days.length === 7 && d.schedule.days.every(okDay) ? d.schedule : null;
+    return {
+      goal, fasts: d.fasts || [], weights: Array.isArray(d.weights) ? d.weights : [], unit: d.unit === 'lb' ? 'lb' : 'kg', remind: d.remind === true,
+      schedule: s ? { on: s.on === true, days: s.days.map(x => ({ on: x.on === true, time: x.time, hours: x.hours })) }
+        : { on: false, days: Array.from({ length: 7 }, () => ({ on: true, time: '20:00', hours: Math.min(goal, 23) })) }
+    };
+  }
+  // Planned fasts whose start falls on the days around a time. Uses calendar days, so clock changes are safe.
+  function planned(schedule, t, from, to) {
+    const out = [];
+    if (!schedule.on) return out;
+    for (let i = from; i <= to; i++) {
+      const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + i);
+      const day = schedule.days[d.getDay()];
+      if (!day.on) continue;
+      const [h, m] = day.time.split(':').map(Number); d.setHours(h, m);
+      out.push({ start: +d, hours: day.hours });
+    }
+    return out;
+  }
+  const nextPlanned = (schedule, t) => planned(schedule, t, 0, 7).find(p => p.start > t) || null;
+  // A fast started now takes its goal from the closest planned fast, so starting a little early or late still counts.
+  function goalFor(state, now) {
+    const near = planned(state.schedule, now, -1, 1).filter(p => Math.abs(p.start - now) <= 12 * HOUR)
+      .sort((a, b) => Math.abs(a.start - now) - Math.abs(b.start - now))[0];
+    return near ? near.hours : state.goal;
+  }
+  // How long the eating window after a fast is meant to last, or null when the plan has none.
+  function eatTarget(state, end) {
+    if (state.schedule.on) {
+      const n = nextPlanned(state.schedule, end + HOUR);
+      return n && n.start - end <= MAX_WINDOW ? n.start - end : null;
+    }
+    return state.goal < 24 ? (24 - state.goal) * HOUR : null;
+  }
+
+  // Calendar file. events: [{ uid, start, title, weekly }]. Times have no zone, so they follow the phone's clock.
+  function ics(events, now) {
+    const p = n => String(n).padStart(2, '0');
+    const local = t => { const d = new Date(t); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}T${p(d.getHours())}${p(d.getMinutes())}00`; };
+    const stamp = new Date(now).toISOString().replace(/[-:]|\.\d+/g, '');
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Halfday//EN', ...events.flatMap(e => [
+      'BEGIN:VEVENT', `UID:${e.uid}@halfday`, `DTSTAMP:${stamp}`, `DTSTART:${local(e.start)}`, 'DURATION:PT5M', `SUMMARY:${e.title}`,
+      ...(e.weekly ? ['RRULE:FREQ=WEEKLY'] : []), 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${e.title}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT'
+    ]), 'END:VCALENDAR', ''].join('\r\n');
+  }
+  const scheduleEvents = (schedule, now) => planned(schedule, now, 0, 6).flatMap(p => {
+    const day = new Date(p.start).getDay();
+    return [{ uid: 'start-' + day, start: p.start, title: 'Start fasting', weekly: true },
+      { uid: 'goal-' + day, start: p.start + p.hours * HOUR, title: `Fasting goal reached (${p.hours}h)`, weekly: true }];
+  });
+
   // Checks a backup file completely before anything is replaced. Throws on bad data.
   function parseBackup(text, now) {
     const d = JSON.parse(text);
-    const okGoal = g => Number.isFinite(g) && g >= 1 && g <= 72;
     if (!d || !Array.isArray(d.fasts) || !okGoal(d.goal)) throw new Error('Not a Halfday backup.');
     const out = [];
     d.fasts.forEach((f, i) => {
@@ -82,9 +143,13 @@
       if (err) throw new Error('Entry ' + (i + 1) + ': ' + err);
       out.push(x);
     });
-    return { goal: d.goal, fasts: out };
+    const weights = (d.weights || []).map((w, i) => {
+      if (!okWeight(w, now)) throw new Error('Bad weight entry ' + (i + 1) + '.');
+      return { id: 'w' + now + '-' + i, t: w.t, kg: w.kg };
+    });
+    return normalise({ ...d, fasts: out, weights });
   }
 
-  const api = { MIN, HOUR, MAX_WINDOW, sorted, cycles, stats, check, duration, clock, csv, parseBackup };
+  const api = { MIN, HOUR, MAX_WINDOW, sorted, cycles, stats, check, duration, clock, csv, parseBackup, KG_PER_LB, okGoal, okDay, okWeight, normalise, nextPlanned, planned, goalFor, eatTarget, ics, scheduleEvents };
   if (typeof module !== 'undefined') module.exports = api; else root.Logic = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
 <main>
@@ -32,13 +32,38 @@
       <div><dt><i class="key eat"></i><span id="eat-label"></span></dt><dd id="eat-value"></dd></div>
     </dl>
     <button id="toggle" class="primary"></button>
-    <button id="adjust" class="text">Change start time</button>
+    <button id="adjust" class="text">Change start time or goal</button>
+    <div id="recent" class="card" hidden>
+      <h2>Last 7 fasts</h2>
+      <div id="recent-chart" class="chart"></div>
+    </div>
   </section>
 
   <section id="view-history" hidden>
     <header><h1>History</h1><button id="add" class="secondary">Add fast</button></header>
     <dl id="stats" class="stats"></dl>
     <div id="history"></div>
+  </section>
+
+  <section id="view-stats" hidden>
+    <h1>Stats</h1>
+    <div id="no-stats" class="empty"><p>Finish a fast to see your averages and chart here.</p></div>
+    <div id="fast-stats">
+      <div class="segments" id="range" role="group" aria-label="Fasts to include">
+        <button data-range="7">Last 7</button><button data-range="30">Last 30</button><button data-range="90">Last 90</button>
+      </div>
+      <dl id="range-stats" class="stats"></dl>
+      <div class="card">
+        <ul class="legend"><li><i class="key fast"></i>Fasted</li><li><i class="key eat"></i>Eating window</li><li><i class="key-goal"></i><span id="goal-key"></span></li></ul>
+        <div id="chart" class="chart"></div>
+      </div>
+      <h2>All time</h2>
+      <dl id="all-stats" class="stats"></dl>
+    </div>
+    <header class="gap"><h2>Weight</h2><button id="add-weight" class="secondary">Add weight</button></header>
+    <p id="weight-summary"></p>
+    <div id="weight-card" class="card"><div id="weight-chart" class="chart"></div></div>
+    <ul id="weights" class="list"></ul>
   </section>
 
   <section id="view-plan" hidden>
@@ -49,13 +74,25 @@
       <label for="custom-hours">Custom fast, 1 to 72 hours</label>
       <div><input id="custom-hours" type="number" min="1" max="72" step="0.5" required inputmode="decimal"><button class="secondary">Set</button></div>
     </form>
+    <h2>Weekly schedule</h2>
+    <p>Set a different start time and length for each day. It replaces the plan above while it is on.</p>
+    <label class="switch"><input id="schedule-on" type="checkbox">Use a weekly schedule</label>
+    <div id="schedule"></div>
+    <h2>Reminders</h2>
+    <p>Calendar reminders work even when Halfday is closed. Notifications only arrive while it is open or in the background.</p>
+    <label class="switch"><input id="remind" type="checkbox">Notify me when I reach my goal or a planned fast is due</label>
+    <div class="actions">
+      <button id="cal-week" class="secondary">Add schedule to calendar</button>
+      <button id="cal-fast" class="secondary">Add this fast's goal to calendar</button>
+    </div>
     <h2>Your data</h2>
     <p>Everything stays in this browser. Save a backup before you clear browser data or change phones.</p>
     <div class="actions">
       <button id="backup" class="secondary">Save backup</button>
       <button id="restore" class="secondary">Restore backup</button>
       <button id="export" class="secondary">Export CSV</button>
-      <button id="erase" class="secondary danger">Erase all fasts</button>
+      <button id="pdf" class="secondary">Export PDF report</button>
+      <button id="erase" class="secondary danger">Erase everything</button>
     </div>
     <input id="file" type="file" accept=".json,application/json" hidden>
     <p class="note">Halfday only keeps time and isn't medical advice. Check with a clinician before fasting if you are pregnant, have diabetes, take medication or have had an eating disorder.</p>
@@ -63,7 +100,7 @@
 </main>
 
 <nav aria-label="Main">
-  <button data-view="timer">Timer</button><button data-view="history">History</button><button data-view="plan">Plan</button>
+  <button data-view="timer">Timer</button><button data-view="history">History</button><button data-view="stats">Stats</button><button data-view="plan">Plan</button>
 </nav>
 
 <dialog id="editor" aria-labelledby="editor-title">
@@ -71,14 +108,27 @@
     <h2 id="editor-title"></h2>
     <label>Fast began<input id="ed-start" type="datetime-local"></label>
     <label id="ed-end-row">Fast ended<input id="ed-end" type="datetime-local"></label>
+    <label>Goal in hours<input id="ed-goal" type="number" min="1" max="72" step="0.5" inputmode="decimal"></label>
     <p id="ed-summary"></p>
-    <p id="ed-error" role="alert"></p>
+    <p id="ed-error" class="error" role="alert"></p>
     <button class="primary">Save</button>
     <div class="row"><button type="button" id="ed-cancel" class="text">Cancel</button><button type="button" id="ed-delete" class="text danger">Delete fast</button></div>
   </form>
 </dialog>
+<dialog id="weigher" aria-labelledby="weigher-title">
+  <form id="weigher-form" novalidate>
+    <h2 id="weigher-title"></h2>
+    <label>Weight<span class="inline"><input id="w-value" type="number" step="0.1" inputmode="decimal"><select id="w-unit" aria-label="Unit"><option>kg</option><option>lb</option></select></span></label>
+    <label>Measured<input id="w-time" type="datetime-local"></label>
+    <p id="w-error" class="error" role="alert"></p>
+    <button class="primary">Save</button>
+    <div class="row"><button type="button" id="w-cancel" class="text">Cancel</button><button type="button" id="w-delete" class="text danger">Delete weight</button></div>
+  </form>
+</dialog>
 <div id="toast" role="status" hidden><span></span><button class="text">Undo</button></div>
-<script src="logic.js"></script>
-<script src="app.js"></script>
+<script src="logic.js?v=2"></script>
+<script src="pdf.js?v=2"></script>
+<script src="charts.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
