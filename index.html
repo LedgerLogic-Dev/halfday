@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Halfday</title>
+<meta name="theme-color" content="#f5f1f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1c1523" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+  <section id="view-timer">
+    <h1 id="phase"></h1>
+    <p id="phase-sub"></p>
+    <div class="dial">
+      <svg viewBox="0 0 300 300" aria-hidden="true">
+        <g transform="rotate(-90 150 150)" fill="none" stroke-width="26">
+          <circle id="fast-track" class="fast track" cx="150" cy="150" r="130" pathLength="360"/>
+          <circle id="eat-track" class="eat track" cx="150" cy="150" r="130" pathLength="360"/>
+          <circle id="fast-fill" class="fast" cx="150" cy="150" r="130" pathLength="360"/>
+          <circle id="eat-fill" class="eat" cx="150" cy="150" r="130" pathLength="360"/>
+        </g>
+      </svg>
+      <div class="dial-text"><div id="clock" role="timer"></div><div id="remaining"></div></div>
+    </div>
+    <dl class="pair">
+      <div><dt><i class="key fast"></i><span id="fast-label"></span></dt><dd id="fast-value"></dd></div>
+      <div><dt><i class="key eat"></i><span id="eat-label"></span></dt><dd id="eat-value"></dd></div>
+    </dl>
+    <button id="toggle" class="primary"></button>
+    <button id="adjust" class="text">Change start time</button>
+  </section>
+
+  <section id="view-history" hidden>
+    <header><h1>History</h1><button id="add" class="secondary">Add fast</button></header>
+    <dl id="stats" class="stats"></dl>
+    <div id="history"></div>
+  </section>
+
+  <section id="view-plan" hidden>
+    <h1>Plan</h1>
+    <p>Choose how long to fast. The rest of the day is your eating window.</p>
+    <div id="plans" class="plans" role="group" aria-label="Fasting plan"></div>
+    <form id="custom" class="custom">
+      <label for="custom-hours">Custom fast, 1 to 72 hours</label>
+      <div><input id="custom-hours" type="number" min="1" max="72" step="0.5" required inputmode="decimal"><button class="secondary">Set</button></div>
+    </form>
+    <h2>Your data</h2>
+    <p>Everything stays in this browser. Save a backup before you clear browser data or change phones.</p>
+    <div class="actions">
+      <button id="backup" class="secondary">Save backup</button>
+      <button id="restore" class="secondary">Restore backup</button>
+      <button id="export" class="secondary">Export CSV</button>
+      <button id="erase" class="secondary danger">Erase all fasts</button>
+    </div>
+    <input id="file" type="file" accept=".json,application/json" hidden>
+    <p class="note">Halfday only keeps time and isn't medical advice. Check with a clinician before fasting if you are pregnant, have diabetes, take medication or have had an eating disorder.</p>
+  </section>
+</main>
+
+<nav aria-label="Main">
+  <button data-view="timer">Timer</button><button data-view="history">History</button><button data-view="plan">Plan</button>
+</nav>
+
+<dialog id="editor" aria-labelledby="editor-title">
+  <form id="editor-form" novalidate>
+    <h2 id="editor-title"></h2>
+    <label>Fast began<input id="ed-start" type="datetime-local"></label>
+    <label id="ed-end-row">Fast ended<input id="ed-end" type="datetime-local"></label>
+    <p id="ed-summary"></p>
+    <p id="ed-error" role="alert"></p>
+    <button class="primary">Save</button>
+    <div class="row"><button type="button" id="ed-cancel" class="text">Cancel</button><button type="button" id="ed-delete" class="text danger">Delete fast</button></div>
+  </form>
+</dialog>
+<div id="toast" role="status" hidden><span></span><button class="text">Undo</button></div>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
